@@ -532,6 +532,53 @@ describe("mailbox sends with an idempotency key", () => {
     expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 
+  it("never sends a send without a key twice, after a 503 or a network error", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+    const params = { to: "customer@example.com", subject: "Hello", text_body: "Hi" };
+
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      json: async () => ({ error: { code: "unavailable", message: "try again" } }),
+      headers: new Headers(),
+    });
+    await expect(client.sendMailboxMessage("mbx_001", params)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockReset();
+    mockFetch.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(client.sendMailboxMessage("mbx_001", params)).rejects.toThrow("fetch failed");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats the identical request, key included, when it retries a keyed send", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        json: async () => ({ error: { code: "unavailable", message: "try again" } }),
+        headers: new Headers(),
+      })
+      .mockResolvedValueOnce(created());
+
+    await client.sendMailboxMessage("mbx_001", {
+      to: "customer@example.com",
+      subject: "Hello",
+      text_body: "Hi",
+      idempotency_key: "k1",
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const [first, second] = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(first.idempotency_key).toBe("k1");
+    expect(second).toEqual(first);
+  });
+
   it("throws a 409 as EuroMailError with the server's message and does not retry it", async () => {
     const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
     mockFetch.mockResolvedValue({
