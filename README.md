@@ -128,7 +128,7 @@ You can pass the key as an option instead. The SDK puts it in the request body, 
 await euromail.sendEmail(params, { idempotencyKey: "payment-receipt-12345" });
 ```
 
-For `sendBatch`, the option gives each email the key `<key>:<index>`, unless the email already has its own `idempotency_key`. Broadcasts have no idempotency on the API side and are never retried.
+For `sendBatch`, the option gives each email a key derived from it and the email's position, unless the email already has its own `idempotency_key`. Retry a batch with the same emails in the same order. Broadcasts have no idempotency on the API side and are never retried.
 
 ### Scheduling, tracking, and marketing sends
 
@@ -508,20 +508,36 @@ while (true) {
 
 Other mailbox methods:
 
-- `listMailboxes({ limit, offset })` — list mailboxes on the account
-- `getMailbox(id)` — fetch a single mailbox
-- `deleteMailbox(id)` — remove a mailbox
-- `listMessages(mailboxId, { status, limit, offset })` — list messages without acquiring a lease
-- `deleteMessage(mailboxId, messageId)` — permanently delete a message
-- `replyToMessage(mailboxId, messageId, { text_body, html_body })` — send a threaded reply
-- `listMailboxThreads(mailboxId, { limit, offset })` — list conversation threads (latest message per thread)
-- `getMailboxThread(mailboxId, threadId, { limit, offset })` — fetch all messages in a thread, chronological
-- `searchMailboxMessages(mailboxId, query, { limit, offset })` — full-text search messages
-- `updateMessageLabels(mailboxId, messageId, labels)` — replace a message's label set
-- `getMessageAttachmentUrls(mailboxId, messageId)` — pre-signed download URLs for attachments
-- `listMailboxContacts(mailboxId, { limit, offset })` — distinct correspondents seen in the mailbox
-- `getMailboxAnalytics(mailboxId)` — message/thread volume metrics
-- `updateAutoResponder(mailboxId, { enabled, rules })` — configure the mailbox auto-responder
+- `listMailboxes({ limit, offset })`: list mailboxes on the account
+- `getMailbox(id)`: fetch a single mailbox
+- `deleteMailbox(id)`: remove a mailbox
+- `listMessages(mailboxId, { status, limit, offset })`: list messages without acquiring a lease
+- `deleteMessage(mailboxId, messageId)`: permanently delete a message
+- `replyToMessage(mailboxId, messageId, { text_body, html_body, idempotency_key })`: send a threaded reply
+- `replyToThread(mailboxId, threadId, { text_body, html_body, idempotency_key })`: reply to the newest message the mailbox received in a thread
+- `sendMailboxMessage(mailboxId, { to, cc, subject, text_body, html_body, thread_id, idempotency_key })`: send a new message, or continue a thread with `thread_id`
+- `listMailboxThreads(mailboxId, { limit, offset })`: list conversation threads (latest message per thread)
+- `getMailboxThread(mailboxId, threadId, { limit, offset })`: fetch all messages in a thread, chronological
+- `searchMailboxMessages(mailboxId, query, { limit, offset })`: full-text search messages
+- `updateMessageLabels(mailboxId, messageId, labels)`: replace a message's label set
+- `getMessageAttachmentUrls(mailboxId, messageId)`: pre-signed download URLs for attachments
+- `listMailboxContacts(mailboxId, { limit, offset })`: distinct correspondents seen in the mailbox
+- `getMailboxAnalytics(mailboxId)`: message/thread volume metrics
+- `updateAutoResponder(mailboxId, { enabled, rules })`: configure the mailbox auto-responder
+
+### Safe retries for mailbox sends
+
+All three mailbox sends take an optional `idempotency_key`. If you send the same request again with the same key from the same mailbox within 7 days, nothing goes out and no quota is used. You get the first send back, with the same `id`, `message_id` and `thread_id`. When a send has a key, the SDK also retries it on network errors, 429 and 5xx.
+
+```typescript
+const reply = await euromail.replyToMessage(mailbox.id, msg.id, {
+  text_body: "Thanks, your refund is on its way.",
+  idempotency_key: `refund-reply-${msg.id}`,
+});
+// After a crash or timeout, running this again returns the same reply instead of sending a second one.
+```
+
+If you reuse a key for a different request (other text, another message or thread, or another of the three methods), the call throws `EuroMailError` with status 409 and sends nothing. Each mailbox has its own keys, and they are separate from the `idempotencyKey` option of `sendEmail`. Leave the key out and every call sends a new message.
 
 See the [Agent Mailboxes guide](https://euromail.dev/docs/guides/agent-mailboxes/) for the full flow, duplicate handling, and horizontal scaling patterns.
 

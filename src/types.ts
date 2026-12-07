@@ -936,18 +936,73 @@ export interface LeasedMessage {
   lease_expires_at: string;
 }
 
+/**
+ * Body of `replyToMessage`. Provide `text_body`, `html_body`, or both.
+ *
+ * `idempotency_key` (at most 255 bytes) makes the send safe to repeat: the
+ * same reply with the same key from the same mailbox within 7 days sends
+ * nothing, uses no quota, and returns the first send. "The same reply" is the
+ * message id plus `text_body` and `html_body`. The same key with a different
+ * request, or on another mailbox send route, is refused with 409. Keys are
+ * scoped to the mailbox. An empty or whitespace-only key counts as no key.
+ * This is a body field of the mailbox routes, separate from
+ * `RequestOptions.idempotencyKey`, which applies only to `sendEmail` and
+ * `sendBatch`.
+ */
 export interface ReplyToMessageParams {
   text_body?: string;
   html_body?: string;
+  idempotency_key?: string;
 }
 
-export interface MailboxReplyResult {
+/**
+ * Body of `replyToThread`. Provide `text_body`, `html_body`, or both.
+ * `idempotency_key` works as on {@link ReplyToMessageParams}; here "the same
+ * reply" is the thread id plus `text_body` and `html_body`.
+ */
+export interface ReplyToThreadParams {
+  text_body?: string;
+  html_body?: string;
+  idempotency_key?: string;
+}
+
+/**
+ * Body of `sendMailboxMessage`. Provide `text_body`, `html_body`, or both.
+ * `idempotency_key` works as on {@link ReplyToMessageParams}; here "the same
+ * message" is `to`, `cc`, `subject`, `text_body`, `html_body` and `thread_id`.
+ */
+export interface SendMailboxMessageParams {
+  /** Recipient, bare (`a@example.com`) or `Name <a@example.com>`. */
+  to: string;
+  /** Additional recipients. */
+  cc?: string[];
+  subject: string;
+  text_body?: string;
+  html_body?: string;
+  /** Continue an existing conversation of this mailbox. */
+  thread_id?: string;
+  idempotency_key?: string;
+}
+
+/** A message sent from an agent mailbox (reply, thread reply or new message). */
+export interface OutboundMessage {
+  /** The email's id, as used by `getEmail`. */
   id: string;
   status: string;
   message_id: string;
   to: string;
+  cc: string[];
   subject: string;
+  /** The mailbox conversation the message belongs to. */
+  thread_id: string;
+  /** The message as recorded in the mailbox thread, or `null` when it could not be recorded. */
+  mailbox_message_id: string | null;
+  /** Whether the message was recorded in the mailbox thread. */
+  recorded: boolean;
 }
+
+/** Result of `replyToMessage`. Same shape as {@link OutboundMessage}. */
+export type MailboxReplyResult = OutboundMessage;
 
 export interface ListMailboxThreadsParams {
   limit?: number;

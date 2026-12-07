@@ -61,15 +61,18 @@ import type {
   Newsletter,
   NewsletterSendResponse,
   Operation,
+  OutboundMessage,
   PaginatedResponse,
   PortalParams,
   PortalResponse,
   ReplyToMessageParams,
+  ReplyToThreadParams,
   SearchMailboxMessagesParams,
   SendBatchParams,
   SendBatchResponse,
   SendEmailParams,
   SendEmailResponse,
+  SendMailboxMessageParams,
   SignupForm,
   SubAccount,
   Subscription,
@@ -109,9 +112,11 @@ export interface RequestOptions {
    * Idempotency key for `sendEmail` and `sendBatch`. The SDK writes it into the
    * request body as `idempotency_key` (the only place the API reads it), which
    * makes retries of that POST safe: the API returns the original email instead
-   * of sending it again. For `sendBatch`, email `i` gets `${idempotencyKey}:${i}`
-   * unless it already carries its own `idempotency_key`. Other POST methods
-   * ignore this option and are never retried.
+   * of sending it again. For `sendBatch`, each email without its own
+   * `idempotency_key` gets a key derived from this one and its position. Other
+   * POST methods ignore this option. The agent mailbox sends (`replyToMessage`,
+   * `replyToThread`, `sendMailboxMessage`) take their key as
+   * `params.idempotency_key` instead, scoped to the mailbox.
    */
   idempotencyKey?: string;
   /** Abort signal for cancellation. Combined with the internal timeout. */
@@ -1088,16 +1093,69 @@ export class EuroMail {
   /**
    * Send a reply to a mailbox message. The reply threads onto the original via
    * `In-Reply-To`/`References`. Provide `text_body`, `html_body`, or both.
+   *
+   * Set `params.idempotency_key` to make the send safe to repeat: the API
+   * returns the first send instead of sending again, and the SDK retries the
+   * POST on network errors, 429 and 5xx. A 409 (the key was used for a
+   * different request) is thrown as `EuroMailError` and never retried. This
+   * body key is separate from `RequestOptions.idempotencyKey`, which only
+   * `sendEmail` and `sendBatch` read.
    */
   async replyToMessage(
     mailboxId: string,
     messageId: string,
     params: ReplyToMessageParams,
   ): Promise<MailboxReplyResult> {
-    const result = await this.post<{ data: MailboxReplyResult }>(
+    return this.sendFromMailbox(
       `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(messageId)}/reply`,
       params,
     );
+  }
+
+  /**
+   * Reply to a mailbox thread: answers the newest message the mailbox received
+   * in it, so no message id is needed. Provide `text_body`, `html_body`, or
+   * both. `params.idempotency_key` works as on {@link replyToMessage}.
+   */
+  async replyToThread(
+    mailboxId: string,
+    threadId: string,
+    params: ReplyToThreadParams,
+  ): Promise<OutboundMessage> {
+    return this.sendFromMailbox(
+      `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/threads/${encodeURIComponent(threadId)}/reply`,
+      params,
+    );
+  }
+
+  /**
+   * Send a new message from a mailbox. Pass `thread_id` to continue one of the
+   * mailbox's conversations. Provide `text_body`, `html_body`, or both.
+   * `params.idempotency_key` works as on {@link replyToMessage}.
+   */
+  async sendMailboxMessage(
+    mailboxId: string,
+    params: SendMailboxMessageParams,
+  ): Promise<OutboundMessage> {
+    return this.sendFromMailbox(
+      `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/messages`,
+      params,
+    );
+  }
+
+  /**
+   * POST a mailbox send. The body goes out as given, so a missing
+   * `idempotency_key` stays absent. Retried only when the body carries a key
+   * the API counts (empty and whitespace-only keys count as none).
+   */
+  private async sendFromMailbox(
+    path: string,
+    params: { idempotency_key?: string },
+  ): Promise<OutboundMessage> {
+    const key = params.idempotency_key;
+    const result = await this.post<{ data: OutboundMessage }>(path, params, {
+      retrySafe: key !== undefined && key.trim() !== "",
+    });
     return result.data;
   }
 

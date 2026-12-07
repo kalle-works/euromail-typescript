@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- `replyToThread(mailboxId, threadId, params)`: reply to a mailbox thread. It answers the newest message the mailbox received in the thread.
+- `sendMailboxMessage(mailboxId, params)`: send a new message from a mailbox to `to` and optional `cc`, or continue one of its threads with `thread_id`.
+- `idempotency_key` on `ReplyToMessageParams`, `ReplyToThreadParams` and `SendMailboxMessageParams`. Sending the same request again with the same key within 7 days sends nothing and returns the first send. A send with a key is retried on network errors, 429 and 5xx. Reusing the key for a different request throws `EuroMailError` with status 409, which is not retried.
+- `OutboundMessage`: the result of all three sends.
+
+### Changed
+
+- `MailboxReplyResult` is now an alias of `OutboundMessage`, which adds `cc`, `thread_id`, `mailbox_message_id` and `recorded`.
+
 ## [0.7.0] - 2026-11-21
 
 ### Added
