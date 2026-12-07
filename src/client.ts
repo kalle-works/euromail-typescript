@@ -112,9 +112,11 @@ export interface RequestOptions {
    * Idempotency key for `sendEmail` and `sendBatch`. The SDK writes it into the
    * request body as `idempotency_key` (the only place the API reads it), which
    * makes retries of that POST safe: the API returns the original email instead
-   * of sending it again. For `sendBatch`, email `i` gets `${idempotencyKey}:${i}`
-   * unless it already carries its own `idempotency_key`. Other POST methods
-   * ignore this option and are never retried.
+   * of sending it again. For `sendBatch`, each email without its own
+   * `idempotency_key` gets a key derived from this one and its position. Other
+   * POST methods ignore this option. The agent mailbox sends (`replyToMessage`,
+   * `replyToThread`, `sendMailboxMessage`) take their key as
+   * `params.idempotency_key` instead, scoped to the mailbox.
    */
   idempotencyKey?: string;
   /** Abort signal for cancellation. Combined with the internal timeout. */
@@ -1111,9 +1113,9 @@ export class EuroMail {
   }
 
   /**
-   * Reply to the latest message of a mailbox thread. Provide `text_body`,
-   * `html_body`, or both. `params.idempotency_key` works as on
-   * {@link replyToMessage}.
+   * Reply to a mailbox thread: answers the newest message the mailbox received
+   * in it, so no message id is needed. Provide `text_body`, `html_body`, or
+   * both. `params.idempotency_key` works as on {@link replyToMessage}.
    */
   async replyToThread(
     mailboxId: string,
