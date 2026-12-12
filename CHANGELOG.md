@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-12
+
+### Added
+
+- `@euromail/sdk/react`: the same client with React Email rendering. `react` on `SendEmailParams`, `BroadcastParams`, `CreateNewsletterParams`, `UpdateNewsletterParams`, `SendMailboxMessageParams`, `ReplyToMessageParams` and `ReplyToThreadParams` takes a React Email element. It is rendered once in your process into `html_body`, and a plain-text `text_body` is derived from that render unless one is set. Needs the optional peer dependency `@react-email/render` (`^1.2.0 || ^2.0.0`). The main entry never loads it.
+- `react` that is not an element, or combined with `html_body` or a stored template, throws before any request. In `sendBatch` the error names the email's index. The client from `@euromail/sdk` refuses `react` and names the entry to import.
+- `ReactEmailElement`: the structural type of the `react` field, so the SDK does not depend on `@types/react`.
+
 ## [0.8.0] - 2026-12-07
 
 ### Added

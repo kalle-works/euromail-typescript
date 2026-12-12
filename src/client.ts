@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { EuroMailError } from "./errors.js";
+import { type ReactRenderer, renderReact } from "./render-react.js";
 import type {
   Account,
   AddContactParams,
@@ -156,6 +157,17 @@ function withIdempotencyKey(
   return { ...params, idempotency_key: optionKey };
 }
 
+/**
+ * Templates hold MiniJinja source. React escapes `>`, `&` and quotes in text,
+ * which breaks template expressions, so a rendered component is not a safe
+ * template body. Refused here for JavaScript callers the types do not stop.
+ */
+function refuseReactTemplate(params: object): void {
+  if ("react" in params && (params as { react?: unknown }).react !== undefined) {
+    throw new Error("euromail: templates do not accept `react`; pass `html_body` instead");
+  }
+}
+
 /** The API measures keys in UTF-8 bytes, not UTF-16 code units. */
 function assertKeyLength(key: string): void {
   if (Buffer.byteLength(key, "utf8") > MAX_IDEMPOTENCY_KEY_LENGTH) {
@@ -191,6 +203,8 @@ export class EuroMail {
   private readonly timeout: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
+  /** Set by `@euromail/sdk/react`; without it, `react` params are refused. */
+  protected reactRenderer: ReactRenderer | undefined;
 
   constructor(config: EuroMailConfig = {}) {
     const resolvedApiKey =
@@ -249,7 +263,8 @@ export class EuroMail {
    * differ.
    */
   async sendEmail(params: SendEmailParams, options?: RequestOptions): Promise<SendEmailResponse> {
-    const body = withIdempotencyKey(params, options?.idempotencyKey);
+    const rendered = await renderReact(params, this.reactRenderer, ["template_alias"]);
+    const body = withIdempotencyKey(rendered, options?.idempotencyKey);
     const result = await this.post<{ data: SendEmailResponse }>("/v1/emails", body, {
       ...options,
       retrySafe: body.idempotency_key !== undefined,
@@ -268,10 +283,18 @@ export class EuroMail {
   async sendBatch(params: SendBatchParams, options?: RequestOptions): Promise<SendBatchResponse> {
     const key = options?.idempotencyKey;
     if (key !== undefined) assertKeyLength(key);
+    const rendered = await Promise.all(
+      params.emails.map((email, index) =>
+        renderReact(email, this.reactRenderer, ["template_alias"]).catch((cause: unknown) => {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          throw new Error(`euromail: emails[${index}]: ${reason}`, { cause });
+        }),
+      ),
+    );
     const emails =
       key === undefined
-        ? params.emails
-        : params.emails.map((email, index) =>
+        ? rendered
+        : rendered.map((email, index) =>
             email.idempotency_key === undefined
               ? withIdempotencyKey(email, batchEmailKey(key, index))
               : email,
@@ -336,7 +359,7 @@ export class EuroMail {
   ): Promise<BroadcastResponse> {
     const result = await this.post<{ data: BroadcastResponse }>(
       "/v1/emails/broadcast",
-      params,
+      await renderReact(params, this.reactRenderer, ["template_alias"]),
       options,
     );
     return result.data;
@@ -346,6 +369,7 @@ export class EuroMail {
 
   /** Create a reusable email template with optional variables. */
   async createTemplate(params: CreateTemplateParams): Promise<Template> {
+    refuseReactTemplate(params);
     const result = await this.post<{ data: Template }>("/v1/templates", params);
     return result.data;
   }
@@ -360,6 +384,7 @@ export class EuroMail {
 
   /** Update an existing template's subject, HTML, or variables. */
   async updateTemplate(templateId: string, params: UpdateTemplateParams): Promise<Template> {
+    refuseReactTemplate(params);
     const result = await this.put<{ data: Template }>(
       `/v1/templates/${encodeURIComponent(templateId)}`,
       params,
@@ -812,7 +837,10 @@ export class EuroMail {
   // ---- Newsletter Methods ----
 
   async createNewsletter(params: CreateNewsletterParams): Promise<Newsletter> {
-    const result = await this.post<{ data: Newsletter }>("/v1/newsletters", params);
+    const result = await this.post<{ data: Newsletter }>(
+      "/v1/newsletters",
+      await renderReact(params, this.reactRenderer, ["template_id"]),
+    );
     return result.data;
   }
 
@@ -839,7 +867,7 @@ export class EuroMail {
   async updateNewsletter(id: string, params: UpdateNewsletterParams): Promise<Newsletter> {
     const result = await this.put<{ data: Newsletter }>(
       `/v1/newsletters/${encodeURIComponent(id)}`,
-      params,
+      await renderReact(params, this.reactRenderer, ["template_id"]),
     );
     return result.data;
   }
@@ -1150,10 +1178,11 @@ export class EuroMail {
    */
   private async sendFromMailbox(
     path: string,
-    params: { idempotency_key?: string },
+    params: ReplyToMessageParams | ReplyToThreadParams | SendMailboxMessageParams,
   ): Promise<OutboundMessage> {
     const key = params.idempotency_key;
-    const result = await this.post<{ data: OutboundMessage }>(path, params, {
+    const body = await renderReact(params, this.reactRenderer);
+    const result = await this.post<{ data: OutboundMessage }>(path, body, {
       retrySafe: key !== undefined && key.trim() !== "",
     });
     return result.data;
