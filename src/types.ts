@@ -6,6 +6,17 @@ export interface Attachment {
   content_type: string;
 }
 
+/**
+ * A React element, such as the result of `<WelcomeEmail name="Ada" />`.
+ * Typed structurally so the SDK does not depend on `@types/react`; any JSX
+ * element is assignable.
+ */
+export interface ReactEmailElement {
+  type: unknown;
+  props: unknown;
+  key: unknown;
+}
+
 export interface SendEmailParams {
   from: string;
   /** Single recipient or array of recipients. */
@@ -17,6 +28,13 @@ export interface SendEmailParams {
   reply_to?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_alias`.
+   */
+  react?: ReactEmailElement;
   template_alias?: string;
   template_data?: Record<string, unknown>;
   headers?: Record<string, string>;
@@ -435,6 +453,13 @@ export interface CreateNewsletterParams {
   from_address: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_id`.
+   */
+  react?: ReactEmailElement;
   template_id?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -446,6 +471,13 @@ export interface UpdateNewsletterParams {
   from_address?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_id`.
+   */
+  react?: ReactEmailElement;
   template_id?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -465,6 +497,13 @@ export interface BroadcastParams {
   subject?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_alias`.
+   */
+  react?: ReactEmailElement;
   template_alias?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -952,6 +991,13 @@ export interface LeasedMessage {
 export interface ReplyToMessageParams {
   text_body?: string;
   html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
   idempotency_key?: string;
 }
 
@@ -963,6 +1009,13 @@ export interface ReplyToMessageParams {
 export interface ReplyToThreadParams {
   text_body?: string;
   html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
   idempotency_key?: string;
 }
 
@@ -979,6 +1032,13 @@ export interface SendMailboxMessageParams {
   subject: string;
   text_body?: string;
   html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
   /** Continue an existing conversation of this mailbox. */
   thread_id?: string;
   idempotency_key?: string;

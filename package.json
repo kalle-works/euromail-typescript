@@ -1,6 +1,6 @@
 {
   "name": "@euromail/sdk",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Official TypeScript SDK for EuroMail transactional email service",
   "type": "module",
   "main": "dist/index.js",
@@ -11,6 +11,12 @@
       "import": "./dist/index.js",
       "require": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js",
+      "require": "./dist/react.js",
+      "default": "./dist/react.js"
     }
   },
   "files": [
@@ -30,7 +36,8 @@
     "euromail",
     "email",
     "transactional",
-    "smtp"
+    "smtp",
+    "react-email"
   ],
   "license": "MIT",
   "author": "Kalle Works <info@kalle.works>",
@@ -48,9 +55,21 @@
   "engines": {
     "node": ">=22.12.0"
   },
+  "peerDependencies": {
+    "@react-email/render": "^1.2.0 || ^2.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-email/render": {
+      "optional": true
+    }
+  },
   "devDependencies": {
     "@biomejs/biome": "2.5.14",
+    "@react-email/render": "^2.3.2",
     "@types/node": "^22.0.0",
+    "@types/react": "^19.3.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "typescript": "^7.0.2",
     "vitest": "^5.0.1"
   }

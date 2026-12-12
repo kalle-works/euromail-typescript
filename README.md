@@ -67,6 +67,41 @@ await euromail.sendEmail({
 });
 ```
 
+### Send a React Email component
+
+Import the client from `@euromail/sdk/react` and pass a
+[React Email](https://react.email) element as `react`. The SDK renders it in
+your process into `html_body`, and derives a plain-text `text_body` from the
+same render unless you set one, so every message carries both parts. Install
+the renderer next to the SDK:
+
+```bash
+npm install @react-email/render
+```
+
+```tsx
+import { EuroMail } from "@euromail/sdk/react";
+import { WelcomeEmail } from "./emails/welcome";
+
+const euromail = new EuroMail({ apiKey: process.env.EUROMAIL_API_KEY });
+
+await euromail.sendEmail({
+  from: "noreply@yourdomain.com",
+  to: "user@example.com",
+  subject: "Welcome to Acme",
+  react: <WelcomeEmail name="Ada" />,
+});
+```
+
+`@euromail/sdk/react` exports everything `@euromail/sdk` does. The main entry
+never loads the renderer, so projects that do not use React need nothing extra.
+
+`react` works on `sendEmail`, `sendBatch`, `sendBroadcast`, `createNewsletter`,
+`updateNewsletter`, `sendMailboxMessage`, `replyToMessage` and `replyToThread`.
+The SDK throws before sending if `react` is not an element or is combined with
+`html_body` or a stored template (`template_alias`, `template_id`). Templates do
+not accept `react`: React escapes characters that template expressions need.
+
 ### Send with attachments
 
 ```typescript

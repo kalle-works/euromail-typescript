@@ -89,6 +89,7 @@ export type {
   PaginatedResponse,
   PortalParams,
   PortalResponse,
+  ReactEmailElement,
   ReplyToMessageParams,
   ReplyToThreadParams,
   SearchMailboxMessagesParams,
