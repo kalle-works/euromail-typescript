@@ -155,7 +155,7 @@ await euromail.sendEmail({
 });
 ```
 
-A send with the same `idempotency_key` returns the original email instead of sending a new one. The key also turns on automatic retries: the SDK retries a send on network errors, 429 and 5xx only when the request carries a key, so a retry after a timeout cannot deliver the message twice. Without a key, sends go out once and are not retried.
+A send with the same `idempotency_key` returns the original email instead of sending a new one. The key also turns on automatic retries: the SDK retries a send on network errors, 429 and 5xx only when the request carries a key, so retries reuse the same request identity. Reuse a key only for the same send on the same account within seven days. This does not guarantee exactly-once delivery. Without a key, sends go out once and are not retried.
 
 You can pass the key as an option instead. The SDK puts it in the request body, and throws if the body already has a different key:
 
@@ -585,3 +585,8 @@ See the [Agent Mailboxes guide](https://euromail.dev/docs/guides/agent-mailboxes
 
 MIT
 
+## Tracking and mailbox settings (unreleased)
+
+Changing the sending subdomain with `updateSendingSubdomain` resets DNS verification. Publish the returned records and verify the domain again. Use `updateMailbox` to skip spam webhooks while retaining messages. Set both open and click tracking defaults with `setAccountTracking` using an account admin key.
+
+An `opened_proxy` event records an image fetch. Keep these out of human open counts. A `cc_failed` or `bcc_failed` event describes the copy recipient in the event payload, independently of the primary recipient.

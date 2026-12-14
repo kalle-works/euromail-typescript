@@ -3,6 +3,7 @@ import { EuroMailError } from "./errors.js";
 import { type ReactRenderer, renderReact } from "./render-react.js";
 import type {
   Account,
+  AccountTracking,
   AddContactParams,
   AgentMailbox,
   AnalyticsQuery,
@@ -233,6 +234,15 @@ export class EuroMail {
 
   // ---- Account Methods ----
 
+  async setAccountTracking(settings: AccountTracking): Promise<AccountTracking> {
+    const { open_tracking, click_tracking } = settings;
+    const result = await this.put<{ data: AccountTracking }>("/v1/account/tracking", {
+      open_tracking,
+      click_tracking,
+    });
+    return result.data;
+  }
+
   /** Get the currently authenticated account (billing plan, quota, usage). */
   async getAccount(): Promise<Account> {
     const result = await this.get<{ data: Account }>("/v1/account");
@@ -414,6 +424,14 @@ export class EuroMail {
    */
   async addDomain(domain: string): Promise<Domain> {
     const result = await this.post<{ data: Domain }>("/v1/domains", { domain });
+    return result.data;
+  }
+
+  async updateSendingSubdomain(domainId: string, sendingSubdomain: string): Promise<Domain> {
+    const result = await this.put<{ data: Domain }>(
+      `/v1/domains/${encodeURIComponent(domainId)}/sending-subdomain`,
+      { sending_subdomain: sendingSubdomain },
+    );
     return result.data;
   }
 
@@ -1009,6 +1027,14 @@ export class EuroMail {
     const qs = query.toString();
     const result = await this.get<{ data: AgentMailbox[] }>(
       `/v1/agent-mailboxes${qs ? `?${qs}` : ""}`,
+    );
+    return result.data;
+  }
+
+  async updateMailbox(id: string, skipSpamWebhooks: boolean): Promise<AgentMailbox> {
+    const result = await this.patch<{ data: AgentMailbox }>(
+      `/v1/agent-mailboxes/${encodeURIComponent(id)}`,
+      { skip_spam_webhooks: skipSpamWebhooks },
     );
     return result.data;
   }

@@ -36,3 +36,32 @@ describe("updateDomain", () => {
     expect(domain.require_tls).toBe(true);
   });
 });
+
+it("sends both account tracking flags including false", async () => {
+  const client = new EuroMail({ apiKey: "test", maxRetries: 0 });
+  const settings = { open_tracking: false, click_tracking: true };
+  respondWith({ data: settings });
+  expect(await client.setAccountTracking(settings)).toEqual(settings);
+  const [url, init] = mockFetch.mock.calls[0];
+  expect(new URL(url).pathname).toBe("/v1/account/tracking");
+  expect(init.method).toBe("PUT");
+  expect(JSON.parse(init.body)).toEqual(settings);
+});
+
+it("changes the sending subdomain and can explicitly enable spam webhooks", async () => {
+  const client = new EuroMail({ apiKey: "test", maxRetries: 0 });
+  respondWith({ data: { sending_subdomain: "mail" } });
+  respondWith({ data: { skip_spam_webhooks: false } });
+  expect((await client.updateSendingSubdomain("a/b", "mail")).sending_subdomain).toBe("mail");
+  expect((await client.updateMailbox("a/b", false)).skip_spam_webhooks).toBe(false);
+  expect(
+    mockFetch.mock.calls.map(([url, init]) => [
+      new URL(url).pathname,
+      init.method,
+      JSON.parse(init.body),
+    ]),
+  ).toEqual([
+    ["/v1/domains/a%2Fb/sending-subdomain", "PUT", { sending_subdomain: "mail" }],
+    ["/v1/agent-mailboxes/a%2Fb", "PATCH", { skip_spam_webhooks: false }],
+  ]);
+});

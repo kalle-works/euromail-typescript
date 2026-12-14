@@ -9,6 +9,7 @@ export {
 } from "./errors.js";
 export type {
   Account,
+  AccountTracking,
   AddContactParams,
   AgentMailbox,
   AnalyticsPeriod,

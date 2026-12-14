@@ -210,6 +210,10 @@ export type EmailEventType =
   | "delivered"
   | "bounced"
   | "deferred"
+  | "failed"
+  | "rejected"
+  | "opened_proxy"
+  | `${"cc" | "bcc"}_${"sent" | "deferred" | "bounced" | "failed" | "rejected"}`
   | "opened"
   | "clicked"
   | "complained"
@@ -249,6 +253,7 @@ export interface Template {
 }
 
 export interface Domain {
+  sending_subdomain?: string | null;
   id: string;
   account_id: string;
   domain: string;
@@ -359,7 +364,12 @@ export interface PaginatedResponse<T> {
   };
 }
 
-export interface Account {
+export interface AccountTracking {
+  open_tracking: boolean;
+  click_tracking: boolean;
+}
+
+export interface Account extends Partial<AccountTracking> {
   id: string;
   name: string;
   email: string;
@@ -691,15 +701,38 @@ export interface AnalyticsPeriod {
 
 export interface AnalyticsSummary {
   data: {
-    sent: number;
-    delivered: number;
-    bounced: number;
-    opens: number;
-    clicks: number;
-    complaints: number;
-    delivery_rate: number;
-    open_rate: number;
-    click_rate: number;
+    total_sent: number;
+    total_delivered: number;
+    total_bounced: number;
+    total_failed: number;
+    total_hard_bounces: number;
+    total_soft_bounces: number;
+    total_rejected: number;
+    total_opens: number;
+    total_unique_opens: number;
+    total_clicks: number;
+    total_unique_clicks: number;
+    total_unsubscribes: number;
+    total_proxy_opens: number;
+    total_complaints: number;
+    delivery_rate_pct: number | null;
+    bounce_rate_pct: number | null;
+    open_rate_pct: number | null;
+    click_rate_pct: number | null;
+    total_opens_tracked: number | null;
+    total_clicks_tracked: number | null;
+    complaint_rate_pct: number | null;
+    unsubscribe_rate_pct: number | null;
+    // Older API responses used shorter names.
+    sent?: number;
+    delivered?: number;
+    bounced?: number;
+    opens?: number;
+    clicks?: number;
+    complaints?: number;
+    delivery_rate?: number;
+    open_rate?: number;
+    click_rate?: number;
   };
   period: AnalyticsPeriod;
 }
@@ -761,6 +794,12 @@ export interface ListDeadLettersParams {
 // ---- Inbound Email Types ----
 
 export interface InboundEmail {
+  sender_country_name?: string | null;
+  sender_country?: string | null;
+  sender_helo?: string | null;
+  sender_service?: string | null;
+  sender_hostname_status?: string | null;
+  sender_hostname?: string | null;
   id: string;
   account_id: string;
   domain_id: string;
@@ -906,6 +945,7 @@ export interface AuditLog {
 // ---- Agent Mailbox Types ----
 
 export interface AgentMailbox {
+  skip_spam_webhooks?: boolean;
   id: string;
   account_id: string;
   local_part: string;
@@ -932,6 +972,12 @@ export interface ListAgentMailboxesParams {
 }
 
 export interface MailboxMessage {
+  sender_country_name?: string | null;
+  sender_country?: string | null;
+  sender_helo?: string | null;
+  sender_service?: string | null;
+  sender_hostname_status?: string | null;
+  sender_hostname?: string | null;
   id: string;
   mailbox_id: string;
   account_id: string;
