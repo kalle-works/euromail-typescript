@@ -1,6 +1,6 @@
 # @euromail/sdk
 
-Official TypeScript SDK for the [EuroMail](https://euromail.dev) transactional email service.
+Official TypeScript SDK for the [EuroMail.dev](https://euromail.dev/) transactional email API. We run the delivery engine and email databases in Finland.
 
 ## Installation
 
