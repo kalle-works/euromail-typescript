@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.7.0] - 2026-11-04
+## [Unreleased]
 
 ### Changed
 
@@ -13,7 +13,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `DomainAnalytics.opens_tracked` and `clicks_tracked` show how many delivered emails each rate is out of.
+- `DomainAnalytics.opens_tracked` and `clicks_tracked` show how many delivered emails each rate is out of. They are `null` when not known for every day in the period.
+
+## [0.9.0] - 2026-12-12
+
+### Added
+
+- `@euromail/sdk/react`: the same client with React Email rendering. `react` on `SendEmailParams`, `BroadcastParams`, `CreateNewsletterParams`, `UpdateNewsletterParams`, `SendMailboxMessageParams`, `ReplyToMessageParams` and `ReplyToThreadParams` takes a React Email element. It is rendered once in your process into `html_body`, and a plain-text `text_body` is derived from that render unless one is set. Needs the optional peer dependency `@react-email/render` (`^1.2.0 || ^2.0.0`). The main entry never loads it.
+- `react` that is not an element, or combined with `html_body` or a stored template, throws before any request. In `sendBatch` the error names the email's index. The client from `@euromail/sdk` refuses `react` and names the entry to import.
+- `ReactEmailElement`: the structural type of the `react` field, so the SDK does not depend on `@types/react`.
+
+## [0.8.0] - 2026-12-07
+
+### Added
+
+- `replyToThread(mailboxId, threadId, params)`: reply to a mailbox thread. It answers the newest message the mailbox received in the thread.
+- `sendMailboxMessage(mailboxId, params)`: send a new message from a mailbox to `to` and optional `cc`, or continue one of its threads with `thread_id`.
+- `idempotency_key` on `ReplyToMessageParams`, `ReplyToThreadParams` and `SendMailboxMessageParams`. Sending the same request again with the same key within 7 days sends nothing and returns the first send. A send with a key is retried on network errors, 429 and 5xx. Reusing the key for a different request throws `EuroMailError` with status 409, which is not retried.
+- `OutboundMessage`: the result of all three sends.
+
+### Changed
+
+- `MailboxReplyResult` is now an alias of `OutboundMessage`, which adds `cc`, `thread_id`, `mailbox_message_id` and `recorded`.
+
+## [0.7.0] - 2026-11-21
+
+### Added
+
+- `updateDomain(domainId, { require_tls })`: change a domain's settings. With `require_tls: true`, mail from the domain is never sent in plain text; a message to a server that offers no TLS fails instead. Only the fields given are sent. Needs the `domains:manage` scope.
+- `Domain.require_tls`: whether the domain requires TLS for delivery.
 
 ## [0.6.0] - 2026-10-28
 

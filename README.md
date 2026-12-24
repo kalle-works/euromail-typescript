@@ -1,6 +1,6 @@
 # @euromail/sdk
 
-Official TypeScript SDK for the [EuroMail](https://euromail.dev) transactional email service.
+Official TypeScript SDK for the [EuroMail.dev](https://euromail.dev/) transactional email API. We run the delivery engine and email databases in Finland.
 
 ## Installation
 
@@ -67,6 +67,41 @@ await euromail.sendEmail({
 });
 ```
 
+### Send a React Email component
+
+Import the client from `@euromail/sdk/react` and pass a
+[React Email](https://react.email) element as `react`. The SDK renders it in
+your process into `html_body`, and derives a plain-text `text_body` from the
+same render unless you set one, so every message carries both parts. Install
+the renderer next to the SDK:
+
+```bash
+npm install @react-email/render
+```
+
+```tsx
+import { EuroMail } from "@euromail/sdk/react";
+import { WelcomeEmail } from "./emails/welcome";
+
+const euromail = new EuroMail({ apiKey: process.env.EUROMAIL_API_KEY });
+
+await euromail.sendEmail({
+  from: "noreply@yourdomain.com",
+  to: "user@example.com",
+  subject: "Welcome to Acme",
+  react: <WelcomeEmail name="Ada" />,
+});
+```
+
+`@euromail/sdk/react` exports everything `@euromail/sdk` does. The main entry
+never loads the renderer, so projects that do not use React need nothing extra.
+
+`react` works on `sendEmail`, `sendBatch`, `sendBroadcast`, `createNewsletter`,
+`updateNewsletter`, `sendMailboxMessage`, `replyToMessage` and `replyToThread`.
+The SDK throws before sending if `react` is not an element or is combined with
+`html_body` or a stored template (`template_alias`, `template_id`). Templates do
+not accept `react`: React escapes characters that template expressions need.
+
 ### Send with attachments
 
 ```typescript
@@ -120,7 +155,7 @@ await euromail.sendEmail({
 });
 ```
 
-A send with the same `idempotency_key` returns the original email instead of sending a new one. The key also turns on automatic retries: the SDK retries a send on network errors, 429 and 5xx only when the request carries a key, so a retry after a timeout cannot deliver the message twice. Without a key, sends go out once and are not retried.
+A send with the same `idempotency_key` returns the original email instead of sending a new one. The key also turns on automatic retries: the SDK retries a send on network errors, 429 and 5xx only when the request carries a key, so retries reuse the same request identity. Reuse a key only for the same send on the same account within seven days. This does not guarantee exactly-once delivery. Without a key, sends go out once and are not retried.
 
 You can pass the key as an option instead. The SDK puts it in the request body, and throws if the body already has a different key:
 
@@ -128,7 +163,7 @@ You can pass the key as an option instead. The SDK puts it in the request body, 
 await euromail.sendEmail(params, { idempotencyKey: "payment-receipt-12345" });
 ```
 
-For `sendBatch`, the option gives each email the key `<key>:<index>`, unless the email already has its own `idempotency_key`. Broadcasts have no idempotency on the API side and are never retried.
+For `sendBatch`, the option gives each email a key derived from it and the email's position, unless the email already has its own `idempotency_key`. Retry a batch with the same emails in the same order. Broadcasts have no idempotency on the API side and are never retried.
 
 ### Scheduling, tracking, and marketing sends
 
@@ -172,6 +207,10 @@ if (verification.fully_verified) {
 
 // List all domains
 const domains = await euromail.listDomains({ page: 1, per_page: 25 });
+
+// Never send this domain's mail in plain text (needs the domains:manage scope)
+const updated = await euromail.updateDomain(domain.id, { require_tls: true });
+console.log(updated.require_tls); // true
 
 // Remove a domain
 await euromail.deleteDomain(domain.id);
@@ -504,20 +543,36 @@ while (true) {
 
 Other mailbox methods:
 
-- `listMailboxes({ limit, offset })` — list mailboxes on the account
-- `getMailbox(id)` — fetch a single mailbox
-- `deleteMailbox(id)` — remove a mailbox
-- `listMessages(mailboxId, { status, limit, offset })` — list messages without acquiring a lease
-- `deleteMessage(mailboxId, messageId)` — permanently delete a message
-- `replyToMessage(mailboxId, messageId, { text_body, html_body })` — send a threaded reply
-- `listMailboxThreads(mailboxId, { limit, offset })` — list conversation threads (latest message per thread)
-- `getMailboxThread(mailboxId, threadId, { limit, offset })` — fetch all messages in a thread, chronological
-- `searchMailboxMessages(mailboxId, query, { limit, offset })` — full-text search messages
-- `updateMessageLabels(mailboxId, messageId, labels)` — replace a message's label set
-- `getMessageAttachmentUrls(mailboxId, messageId)` — pre-signed download URLs for attachments
-- `listMailboxContacts(mailboxId, { limit, offset })` — distinct correspondents seen in the mailbox
-- `getMailboxAnalytics(mailboxId)` — message/thread volume metrics
-- `updateAutoResponder(mailboxId, { enabled, rules })` — configure the mailbox auto-responder
+- `listMailboxes({ limit, offset })`: list mailboxes on the account
+- `getMailbox(id)`: fetch a single mailbox
+- `deleteMailbox(id)`: remove a mailbox
+- `listMessages(mailboxId, { status, limit, offset })`: list messages without acquiring a lease
+- `deleteMessage(mailboxId, messageId)`: permanently delete a message
+- `replyToMessage(mailboxId, messageId, { text_body, html_body, idempotency_key })`: send a threaded reply
+- `replyToThread(mailboxId, threadId, { text_body, html_body, idempotency_key })`: reply to the newest message the mailbox received in a thread
+- `sendMailboxMessage(mailboxId, { to, cc, subject, text_body, html_body, thread_id, idempotency_key })`: send a new message, or continue a thread with `thread_id`
+- `listMailboxThreads(mailboxId, { limit, offset })`: list conversation threads (latest message per thread)
+- `getMailboxThread(mailboxId, threadId, { limit, offset })`: fetch all messages in a thread, chronological
+- `searchMailboxMessages(mailboxId, query, { limit, offset })`: full-text search messages
+- `updateMessageLabels(mailboxId, messageId, labels)`: replace a message's label set
+- `getMessageAttachmentUrls(mailboxId, messageId)`: pre-signed download URLs for attachments
+- `listMailboxContacts(mailboxId, { limit, offset })`: distinct correspondents seen in the mailbox
+- `getMailboxAnalytics(mailboxId)`: message/thread volume metrics
+- `updateAutoResponder(mailboxId, { enabled, rules })`: configure the mailbox auto-responder
+
+### Safe retries for mailbox sends
+
+All three mailbox sends take an optional `idempotency_key`. If you send the same request again with the same key from the same mailbox within 7 days, nothing goes out and no quota is used. You get the first send back, with the same `id`, `message_id` and `thread_id`. When a send has a key, the SDK also retries it on network errors, 429 and 5xx.
+
+```typescript
+const reply = await euromail.replyToMessage(mailbox.id, msg.id, {
+  text_body: "Thanks, your refund is on its way.",
+  idempotency_key: `refund-reply-${msg.id}`,
+});
+// After a crash or timeout, running this again returns the same reply instead of sending a second one.
+```
+
+If you reuse a key for a different request (other text, another message or thread, or another of the three methods), the call throws `EuroMailError` with status 409 and sends nothing. Each mailbox has its own keys, and they are separate from the `idempotencyKey` option of `sendEmail`. Leave the key out and every call sends a new message.
 
 See the [Agent Mailboxes guide](https://euromail.dev/docs/guides/agent-mailboxes/) for the full flow, duplicate handling, and horizontal scaling patterns.
 
@@ -530,3 +585,8 @@ See the [Agent Mailboxes guide](https://euromail.dev/docs/guides/agent-mailboxes
 
 MIT
 
+## Tracking and mailbox settings (unreleased)
+
+Changing the sending subdomain with `updateSendingSubdomain` resets DNS verification. Publish the returned records and verify the domain again. Use `updateMailbox` to skip spam webhooks while retaining messages. Set both open and click tracking defaults with `setAccountTracking` using an account admin key.
+
+An `opened_proxy` event records an image fetch. Keep these out of human open counts. A `cc_failed` or `bcc_failed` event describes the copy recipient in the event payload, independently of the primary recipient.

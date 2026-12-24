@@ -6,6 +6,17 @@ export interface Attachment {
   content_type: string;
 }
 
+/**
+ * A React element, such as the result of `<WelcomeEmail name="Ada" />`.
+ * Typed structurally so the SDK does not depend on `@types/react`; any JSX
+ * element is assignable.
+ */
+export interface ReactEmailElement {
+  type: unknown;
+  props: unknown;
+  key: unknown;
+}
+
 export interface SendEmailParams {
   from: string;
   /** Single recipient or array of recipients. */
@@ -17,6 +28,13 @@ export interface SendEmailParams {
   reply_to?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_alias`.
+   */
+  react?: ReactEmailElement;
   template_alias?: string;
   template_data?: Record<string, unknown>;
   headers?: Record<string, string>;
@@ -192,6 +210,10 @@ export type EmailEventType =
   | "delivered"
   | "bounced"
   | "deferred"
+  | "failed"
+  | "rejected"
+  | "opened_proxy"
+  | `${"cc" | "bcc"}_${"sent" | "deferred" | "bounced" | "failed" | "rejected"}`
   | "opened"
   | "clicked"
   | "complained"
@@ -231,6 +253,7 @@ export interface Template {
 }
 
 export interface Domain {
+  sending_subdomain?: string | null;
   id: string;
   account_id: string;
   domain: string;
@@ -246,12 +269,20 @@ export interface Domain {
   dns_records: Record<string, DnsRecord>;
   /** DNS host detected for the domain (e.g. `"cloudflare"`), or `null` before the first check. */
   detected_provider: string | null;
+  /** When true, mail from this domain is never sent unencrypted; see {@link EuroMail.updateDomain}. */
+  require_tls: boolean;
   verified_at: string | null;
   tracking_domain: string | null;
   tracking_domain_verified: boolean;
   tracking_domain_verified_at: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** Settings changeable through {@link EuroMail.updateDomain}. Omitted fields are left as they are. */
+export interface UpdateDomainParams {
+  /** Never send this domain's mail in plain text. A receiving server that offers no TLS gets no delivery. */
+  require_tls?: boolean;
 }
 
 export interface DnsRecord {
@@ -333,7 +364,12 @@ export interface PaginatedResponse<T> {
   };
 }
 
-export interface Account {
+export interface AccountTracking {
+  open_tracking: boolean;
+  click_tracking: boolean;
+}
+
+export interface Account extends Partial<AccountTracking> {
   id: string;
   name: string;
   email: string;
@@ -427,6 +463,13 @@ export interface CreateNewsletterParams {
   from_address: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_id`.
+   */
+  react?: ReactEmailElement;
   template_id?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -438,6 +481,13 @@ export interface UpdateNewsletterParams {
   from_address?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_id`.
+   */
+  react?: ReactEmailElement;
   template_id?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -457,6 +507,13 @@ export interface BroadcastParams {
   subject?: string;
   html_body?: string;
   text_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body` or `template_alias`.
+   */
+  react?: ReactEmailElement;
   template_alias?: string;
   template_data?: Record<string, unknown>;
   reply_to?: string;
@@ -644,15 +701,38 @@ export interface AnalyticsPeriod {
 
 export interface AnalyticsSummary {
   data: {
-    sent: number;
-    delivered: number;
-    bounced: number;
-    opens: number;
-    clicks: number;
-    complaints: number;
-    delivery_rate: number;
-    open_rate: number;
-    click_rate: number;
+    total_sent: number;
+    total_delivered: number;
+    total_bounced: number;
+    total_failed: number;
+    total_hard_bounces: number;
+    total_soft_bounces: number;
+    total_rejected: number;
+    total_opens: number;
+    total_unique_opens: number;
+    total_clicks: number;
+    total_unique_clicks: number;
+    total_unsubscribes: number;
+    total_proxy_opens: number;
+    total_complaints: number;
+    delivery_rate_pct: number | null;
+    bounce_rate_pct: number | null;
+    open_rate_pct: number | null;
+    click_rate_pct: number | null;
+    total_opens_tracked: number | null;
+    total_clicks_tracked: number | null;
+    complaint_rate_pct: number | null;
+    unsubscribe_rate_pct: number | null;
+    // Older API responses used shorter names.
+    sent?: number;
+    delivered?: number;
+    bounced?: number;
+    opens?: number;
+    clicks?: number;
+    complaints?: number;
+    delivery_rate?: number;
+    open_rate?: number;
+    click_rate?: number;
   };
   period: AnalyticsPeriod;
 }
@@ -676,13 +756,13 @@ export interface DomainAnalytics {
   sent: number;
   delivered: number;
   bounced: number;
-  /** Delivered emails to this domain that carried an open pixel. */
-  opens_tracked: number;
-  /** Delivered emails to this domain whose links were tracked. */
-  clicks_tracked: number;
-  /** `null` when no delivered email to this domain had open tracking. */
+  /** Delivered emails to this domain that carried an open pixel. `null` when not known for every day in the period. */
+  opens_tracked: number | null;
+  /** Delivered emails to this domain whose links were tracked. `null` when not known for every day in the period. */
+  clicks_tracked: number | null;
+  /** `null` when `opens_tracked` is zero or unknown. */
   open_rate: number | null;
-  /** `null` when no delivered email to this domain had click tracking. */
+  /** `null` when `clicks_tracked` is zero or unknown. */
   click_rate: number | null;
 }
 
@@ -720,6 +800,12 @@ export interface ListDeadLettersParams {
 // ---- Inbound Email Types ----
 
 export interface InboundEmail {
+  sender_country_name?: string | null;
+  sender_country?: string | null;
+  sender_helo?: string | null;
+  sender_service?: string | null;
+  sender_hostname_status?: string | null;
+  sender_hostname?: string | null;
   id: string;
   account_id: string;
   domain_id: string;
@@ -865,6 +951,7 @@ export interface AuditLog {
 // ---- Agent Mailbox Types ----
 
 export interface AgentMailbox {
+  skip_spam_webhooks?: boolean;
   id: string;
   account_id: string;
   local_part: string;
@@ -891,6 +978,12 @@ export interface ListAgentMailboxesParams {
 }
 
 export interface MailboxMessage {
+  sender_country_name?: string | null;
+  sender_country?: string | null;
+  sender_helo?: string | null;
+  sender_service?: string | null;
+  sender_hostname_status?: string | null;
+  sender_hostname?: string | null;
   id: string;
   mailbox_id: string;
   account_id: string;
@@ -934,18 +1027,94 @@ export interface LeasedMessage {
   lease_expires_at: string;
 }
 
+/**
+ * Body of `replyToMessage`. Provide `text_body`, `html_body`, or both.
+ *
+ * `idempotency_key` (at most 255 bytes) makes the send safe to repeat: the
+ * same reply with the same key from the same mailbox within 7 days sends
+ * nothing, uses no quota, and returns the first send. "The same reply" is the
+ * message id plus `text_body` and `html_body`. The same key with a different
+ * request, or on another mailbox send route, is refused with 409. Keys are
+ * scoped to the mailbox. An empty or whitespace-only key counts as no key.
+ * This is a body field of the mailbox routes, separate from
+ * `RequestOptions.idempotencyKey`, which applies only to `sendEmail` and
+ * `sendBatch`.
+ */
 export interface ReplyToMessageParams {
   text_body?: string;
   html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
+  idempotency_key?: string;
 }
 
-export interface MailboxReplyResult {
+/**
+ * Body of `replyToThread`. Provide `text_body`, `html_body`, or both.
+ * `idempotency_key` works as on {@link ReplyToMessageParams}; here "the same
+ * reply" is the thread id plus `text_body` and `html_body`.
+ */
+export interface ReplyToThreadParams {
+  text_body?: string;
+  html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
+  idempotency_key?: string;
+}
+
+/**
+ * Body of `sendMailboxMessage`. Provide `text_body`, `html_body`, or both.
+ * `idempotency_key` works as on {@link ReplyToMessageParams}; here "the same
+ * message" is `to`, `cc`, `subject`, `text_body`, `html_body` and `thread_id`.
+ */
+export interface SendMailboxMessageParams {
+  /** Recipient, bare (`a@example.com`) or `Name <a@example.com>`. */
+  to: string;
+  /** Additional recipients. */
+  cc?: string[];
+  subject: string;
+  text_body?: string;
+  html_body?: string;
+  /**
+   * A React Email element, such as `<WelcomeEmail name="Ada" />`, rendered
+   * in your process into `html_body` and a plain-text `text_body` (unless you
+   * set one). Needs the client from `@euromail/sdk/react`. Cannot be combined
+   * with `html_body`.
+   */
+  react?: ReactEmailElement;
+  /** Continue an existing conversation of this mailbox. */
+  thread_id?: string;
+  idempotency_key?: string;
+}
+
+/** A message sent from an agent mailbox (reply, thread reply or new message). */
+export interface OutboundMessage {
+  /** The email's id, as used by `getEmail`. */
   id: string;
   status: string;
   message_id: string;
   to: string;
+  cc: string[];
   subject: string;
+  /** The mailbox conversation the message belongs to. */
+  thread_id: string;
+  /** The message as recorded in the mailbox thread, or `null` when it could not be recorded. */
+  mailbox_message_id: string | null;
+  /** Whether the message was recorded in the mailbox thread. */
+  recorded: boolean;
 }
+
+/** Result of `replyToMessage`. Same shape as {@link OutboundMessage}. */
+export type MailboxReplyResult = OutboundMessage;
 
 export interface ListMailboxThreadsParams {
   limit?: number;

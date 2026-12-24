@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { EuroMail } from "../client.js";
+import { EuroMailError } from "../errors.js";
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
@@ -411,5 +412,194 @@ describe("updateAutoResponder", () => {
     expect(init.method).toBe("PATCH");
     const body = JSON.parse(init.body);
     expect(body).toEqual({ enabled: true, rules });
+  });
+});
+
+describe("mailbox sends with an idempotency key", () => {
+  const outbound = {
+    id: "eml_1",
+    status: "queued",
+    message_id: "<out@example.com>",
+    to: "customer@example.com",
+    cc: ["other@example.com"],
+    subject: "Re: Your question",
+    thread_id: "thr_1",
+    mailbox_message_id: "msg_out_1",
+    recorded: true,
+  };
+
+  function created() {
+    return {
+      ok: true,
+      status: 201,
+      json: async () => ({ data: outbound }),
+      headers: new Headers(),
+    };
+  }
+
+  const sends = [
+    {
+      name: "replyToMessage",
+      path: "/v1/agent-mailboxes/mbx_001/messages/msg_001/reply",
+      call: (c: EuroMail, key?: string) =>
+        c.replyToMessage("mbx_001", "msg_001", { text_body: "Hi", idempotency_key: key }),
+    },
+    {
+      name: "replyToThread",
+      path: "/v1/agent-mailboxes/mbx_001/threads/thr_1/reply",
+      call: (c: EuroMail, key?: string) =>
+        c.replyToThread("mbx_001", "thr_1", { text_body: "Hi", idempotency_key: key }),
+    },
+    {
+      name: "sendMailboxMessage",
+      path: "/v1/agent-mailboxes/mbx_001/messages",
+      call: (c: EuroMail, key?: string) =>
+        c.sendMailboxMessage("mbx_001", {
+          to: "customer@example.com",
+          subject: "Hello",
+          text_body: "Hi",
+          idempotency_key: key,
+        }),
+    },
+  ];
+
+  it.each(sends)(
+    "$name POSTs the key in the body and returns the outbound message",
+    async ({ path, call }) => {
+      const client = new EuroMail({ apiKey: "em_test_key" });
+      mockFetch.mockResolvedValueOnce(created());
+
+      const result = await call(client, "order-42-reply");
+
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(new URL(url).pathname).toBe(path);
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body).idempotency_key).toBe("order-42-reply");
+      expect(result).toEqual(outbound);
+    },
+  );
+
+  it.each(sends)(
+    "$name leaves idempotency_key out of the body when none is given",
+    async ({ call }) => {
+      const client = new EuroMail({ apiKey: "em_test_key" });
+      mockFetch.mockResolvedValueOnce(created());
+
+      await call(client);
+
+      expect(JSON.parse(mockFetch.mock.calls[0][1].body)).not.toHaveProperty("idempotency_key");
+    },
+  );
+
+  it("sendMailboxMessage sends the recipients, subject, bodies and thread as given", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key" });
+    mockFetch.mockResolvedValueOnce(created());
+    const params = {
+      to: "Customer <customer@example.com>",
+      cc: ["other@example.com"],
+      subject: "Your question",
+      text_body: "Plain",
+      html_body: "<p>Rich</p>",
+      thread_id: "thr_1",
+    };
+
+    await client.sendMailboxMessage("mbx_001", params);
+
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual(params);
+  });
+
+  it("retries a keyed send after a 503, but not one whose key is blank", async () => {
+    const unavailable = {
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      json: async () => ({ error: { code: "unavailable", message: "try again" } }),
+      headers: new Headers(),
+    };
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+
+    mockFetch.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(created());
+    await expect(
+      client.replyToThread("mbx_001", "thr_1", { text_body: "Hi", idempotency_key: "k1" }),
+    ).resolves.toEqual(outbound);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValueOnce(unavailable).mockResolvedValueOnce(created());
+    await expect(
+      client.replyToThread("mbx_001", "thr_1", { text_body: "Hi", idempotency_key: "  " }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("never sends a send without a key twice, after a 503 or a network error", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+    const params = { to: "customer@example.com", subject: "Hello", text_body: "Hi" };
+
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 503,
+      statusText: "Service Unavailable",
+      json: async () => ({ error: { code: "unavailable", message: "try again" } }),
+      headers: new Headers(),
+    });
+    await expect(client.sendMailboxMessage("mbx_001", params)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    mockFetch.mockReset();
+    mockFetch.mockRejectedValue(new TypeError("fetch failed"));
+    await expect(client.sendMailboxMessage("mbx_001", params)).rejects.toThrow("fetch failed");
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("repeats the identical request, key included, when it retries a keyed send", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+    mockFetch
+      .mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        statusText: "Service Unavailable",
+        json: async () => ({ error: { code: "unavailable", message: "try again" } }),
+        headers: new Headers(),
+      })
+      .mockResolvedValueOnce(created());
+
+    await client.sendMailboxMessage("mbx_001", {
+      to: "customer@example.com",
+      subject: "Hello",
+      text_body: "Hi",
+      idempotency_key: "k1",
+    });
+
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const [first, second] = mockFetch.mock.calls.map(([, init]) => JSON.parse(init.body));
+    expect(first.idempotency_key).toBe("k1");
+    expect(second).toEqual(first);
+  });
+
+  it("throws a 409 as EuroMailError with the server's message and does not retry it", async () => {
+    const client = new EuroMail({ apiKey: "em_test_key", maxRetries: 2, retryBaseDelayMs: 1 });
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 409,
+      statusText: "Conflict",
+      json: async () => ({
+        error: { code: "conflict", message: "idempotency key was used for a different request" },
+      }),
+      headers: new Headers(),
+    });
+
+    const err = await client
+      .replyToMessage("mbx_001", "msg_001", { text_body: "Hi", idempotency_key: "k1" })
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(EuroMailError);
+    expect(err).toMatchObject({
+      status: 409,
+      message: "idempotency key was used for a different request",
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
   });
 });

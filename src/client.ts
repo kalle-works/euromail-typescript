@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import { EuroMailError } from "./errors.js";
+import { type ReactRenderer, renderReact } from "./render-react.js";
 import type {
   Account,
+  AccountTracking,
   AddContactParams,
   AgentMailbox,
   AnalyticsQuery,
@@ -61,15 +63,18 @@ import type {
   Newsletter,
   NewsletterSendResponse,
   Operation,
+  OutboundMessage,
   PaginatedResponse,
   PortalParams,
   PortalResponse,
   ReplyToMessageParams,
+  ReplyToThreadParams,
   SearchMailboxMessagesParams,
   SendBatchParams,
   SendBatchResponse,
   SendEmailParams,
   SendEmailResponse,
+  SendMailboxMessageParams,
   SignupForm,
   SubAccount,
   Subscription,
@@ -81,6 +86,7 @@ import type {
   TrackingDomainVerification,
   UpdateAutoResponderParams,
   UpdateContactListParams,
+  UpdateDomainParams,
   UpdateInboundRouteParams,
   UpdateNewsletterParams,
   UpdateSignupFormParams,
@@ -108,9 +114,11 @@ export interface RequestOptions {
    * Idempotency key for `sendEmail` and `sendBatch`. The SDK writes it into the
    * request body as `idempotency_key` (the only place the API reads it), which
    * makes retries of that POST safe: the API returns the original email instead
-   * of sending it again. For `sendBatch`, email `i` gets `${idempotencyKey}:${i}`
-   * unless it already carries its own `idempotency_key`. Other POST methods
-   * ignore this option and are never retried.
+   * of sending it again. For `sendBatch`, each email without its own
+   * `idempotency_key` gets a key derived from this one and its position. Other
+   * POST methods ignore this option. The agent mailbox sends (`replyToMessage`,
+   * `replyToThread`, `sendMailboxMessage`) take their key as
+   * `params.idempotency_key` instead, scoped to the mailbox.
    */
   idempotencyKey?: string;
   /** Abort signal for cancellation. Combined with the internal timeout. */
@@ -150,6 +158,17 @@ function withIdempotencyKey(
   return { ...params, idempotency_key: optionKey };
 }
 
+/**
+ * Templates hold MiniJinja source. React escapes `>`, `&` and quotes in text,
+ * which breaks template expressions, so a rendered component is not a safe
+ * template body. Refused here for JavaScript callers the types do not stop.
+ */
+function refuseReactTemplate(params: object): void {
+  if ("react" in params && (params as { react?: unknown }).react !== undefined) {
+    throw new Error("euromail: templates do not accept `react`; pass `html_body` instead");
+  }
+}
+
 /** The API measures keys in UTF-8 bytes, not UTF-16 code units. */
 function assertKeyLength(key: string): void {
   if (Buffer.byteLength(key, "utf8") > MAX_IDEMPOTENCY_KEY_LENGTH) {
@@ -185,6 +204,8 @@ export class EuroMail {
   private readonly timeout: number;
   private readonly maxRetries: number;
   private readonly retryBaseDelayMs: number;
+  /** Set by `@euromail/sdk/react`; without it, `react` params are refused. */
+  protected reactRenderer: ReactRenderer | undefined;
 
   constructor(config: EuroMailConfig = {}) {
     const resolvedApiKey =
@@ -212,6 +233,15 @@ export class EuroMail {
   }
 
   // ---- Account Methods ----
+
+  async setAccountTracking(settings: AccountTracking): Promise<AccountTracking> {
+    const { open_tracking, click_tracking } = settings;
+    const result = await this.put<{ data: AccountTracking }>("/v1/account/tracking", {
+      open_tracking,
+      click_tracking,
+    });
+    return result.data;
+  }
 
   /** Get the currently authenticated account (billing plan, quota, usage). */
   async getAccount(): Promise<Account> {
@@ -243,7 +273,8 @@ export class EuroMail {
    * differ.
    */
   async sendEmail(params: SendEmailParams, options?: RequestOptions): Promise<SendEmailResponse> {
-    const body = withIdempotencyKey(params, options?.idempotencyKey);
+    const rendered = await renderReact(params, this.reactRenderer, ["template_alias"]);
+    const body = withIdempotencyKey(rendered, options?.idempotencyKey);
     const result = await this.post<{ data: SendEmailResponse }>("/v1/emails", body, {
       ...options,
       retrySafe: body.idempotency_key !== undefined,
@@ -262,10 +293,18 @@ export class EuroMail {
   async sendBatch(params: SendBatchParams, options?: RequestOptions): Promise<SendBatchResponse> {
     const key = options?.idempotencyKey;
     if (key !== undefined) assertKeyLength(key);
+    const rendered = await Promise.all(
+      params.emails.map((email, index) =>
+        renderReact(email, this.reactRenderer, ["template_alias"]).catch((cause: unknown) => {
+          const reason = cause instanceof Error ? cause.message : String(cause);
+          throw new Error(`euromail: emails[${index}]: ${reason}`, { cause });
+        }),
+      ),
+    );
     const emails =
       key === undefined
-        ? params.emails
-        : params.emails.map((email, index) =>
+        ? rendered
+        : rendered.map((email, index) =>
             email.idempotency_key === undefined
               ? withIdempotencyKey(email, batchEmailKey(key, index))
               : email,
@@ -330,7 +369,7 @@ export class EuroMail {
   ): Promise<BroadcastResponse> {
     const result = await this.post<{ data: BroadcastResponse }>(
       "/v1/emails/broadcast",
-      params,
+      await renderReact(params, this.reactRenderer, ["template_alias"]),
       options,
     );
     return result.data;
@@ -340,6 +379,7 @@ export class EuroMail {
 
   /** Create a reusable email template with optional variables. */
   async createTemplate(params: CreateTemplateParams): Promise<Template> {
+    refuseReactTemplate(params);
     const result = await this.post<{ data: Template }>("/v1/templates", params);
     return result.data;
   }
@@ -354,6 +394,7 @@ export class EuroMail {
 
   /** Update an existing template's subject, HTML, or variables. */
   async updateTemplate(templateId: string, params: UpdateTemplateParams): Promise<Template> {
+    refuseReactTemplate(params);
     const result = await this.put<{ data: Template }>(
       `/v1/templates/${encodeURIComponent(templateId)}`,
       params,
@@ -386,6 +427,14 @@ export class EuroMail {
     return result.data;
   }
 
+  async updateSendingSubdomain(domainId: string, sendingSubdomain: string): Promise<Domain> {
+    const result = await this.put<{ data: Domain }>(
+      `/v1/domains/${encodeURIComponent(domainId)}/sending-subdomain`,
+      { sending_subdomain: sendingSubdomain },
+    );
+    return result.data;
+  }
+
   /** Get a domain and its current verification state. */
   async getDomain(domainId: string): Promise<Domain> {
     const result = await this.get<{ data: Domain }>(`/v1/domains/${encodeURIComponent(domainId)}`);
@@ -401,6 +450,19 @@ export class EuroMail {
     const result = await this.post<{ data: DomainVerificationResult }>(
       `/v1/domains/${encodeURIComponent(domainId)}/verify`,
       {},
+    );
+    return result.data;
+  }
+
+  /**
+   * Change a domain's settings; only the fields given are sent. With
+   * `require_tls: true`, mail from this domain is never delivered in plain
+   * text. Needs the `domains:manage` scope.
+   */
+  async updateDomain(domainId: string, params: UpdateDomainParams): Promise<Domain> {
+    const result = await this.patch<{ data: Domain }>(
+      `/v1/domains/${encodeURIComponent(domainId)}`,
+      params,
     );
     return result.data;
   }
@@ -793,7 +855,10 @@ export class EuroMail {
   // ---- Newsletter Methods ----
 
   async createNewsletter(params: CreateNewsletterParams): Promise<Newsletter> {
-    const result = await this.post<{ data: Newsletter }>("/v1/newsletters", params);
+    const result = await this.post<{ data: Newsletter }>(
+      "/v1/newsletters",
+      await renderReact(params, this.reactRenderer, ["template_id"]),
+    );
     return result.data;
   }
 
@@ -820,7 +885,7 @@ export class EuroMail {
   async updateNewsletter(id: string, params: UpdateNewsletterParams): Promise<Newsletter> {
     const result = await this.put<{ data: Newsletter }>(
       `/v1/newsletters/${encodeURIComponent(id)}`,
-      params,
+      await renderReact(params, this.reactRenderer, ["template_id"]),
     );
     return result.data;
   }
@@ -966,6 +1031,14 @@ export class EuroMail {
     return result.data;
   }
 
+  async updateMailbox(id: string, skipSpamWebhooks: boolean): Promise<AgentMailbox> {
+    const result = await this.patch<{ data: AgentMailbox }>(
+      `/v1/agent-mailboxes/${encodeURIComponent(id)}`,
+      { skip_spam_webhooks: skipSpamWebhooks },
+    );
+    return result.data;
+  }
+
   async getMailbox(id: string): Promise<AgentMailbox> {
     const result = await this.get<{ data: AgentMailbox }>(
       `/v1/agent-mailboxes/${encodeURIComponent(id)}`,
@@ -1074,16 +1147,70 @@ export class EuroMail {
   /**
    * Send a reply to a mailbox message. The reply threads onto the original via
    * `In-Reply-To`/`References`. Provide `text_body`, `html_body`, or both.
+   *
+   * Set `params.idempotency_key` to make the send safe to repeat: the API
+   * returns the first send instead of sending again, and the SDK retries the
+   * POST on network errors, 429 and 5xx. A 409 (the key was used for a
+   * different request) is thrown as `EuroMailError` and never retried. This
+   * body key is separate from `RequestOptions.idempotencyKey`, which only
+   * `sendEmail` and `sendBatch` read.
    */
   async replyToMessage(
     mailboxId: string,
     messageId: string,
     params: ReplyToMessageParams,
   ): Promise<MailboxReplyResult> {
-    const result = await this.post<{ data: MailboxReplyResult }>(
+    return this.sendFromMailbox(
       `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/messages/${encodeURIComponent(messageId)}/reply`,
       params,
     );
+  }
+
+  /**
+   * Reply to a mailbox thread: answers the newest message the mailbox received
+   * in it, so no message id is needed. Provide `text_body`, `html_body`, or
+   * both. `params.idempotency_key` works as on {@link replyToMessage}.
+   */
+  async replyToThread(
+    mailboxId: string,
+    threadId: string,
+    params: ReplyToThreadParams,
+  ): Promise<OutboundMessage> {
+    return this.sendFromMailbox(
+      `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/threads/${encodeURIComponent(threadId)}/reply`,
+      params,
+    );
+  }
+
+  /**
+   * Send a new message from a mailbox. Pass `thread_id` to continue one of the
+   * mailbox's conversations. Provide `text_body`, `html_body`, or both.
+   * `params.idempotency_key` works as on {@link replyToMessage}.
+   */
+  async sendMailboxMessage(
+    mailboxId: string,
+    params: SendMailboxMessageParams,
+  ): Promise<OutboundMessage> {
+    return this.sendFromMailbox(
+      `/v1/agent-mailboxes/${encodeURIComponent(mailboxId)}/messages`,
+      params,
+    );
+  }
+
+  /**
+   * POST a mailbox send. The body goes out as given, so a missing
+   * `idempotency_key` stays absent. Retried only when the body carries a key
+   * the API counts (empty and whitespace-only keys count as none).
+   */
+  private async sendFromMailbox(
+    path: string,
+    params: ReplyToMessageParams | ReplyToThreadParams | SendMailboxMessageParams,
+  ): Promise<OutboundMessage> {
+    const key = params.idempotency_key;
+    const body = await renderReact(params, this.reactRenderer);
+    const result = await this.post<{ data: OutboundMessage }>(path, body, {
+      retrySafe: key !== undefined && key.trim() !== "",
+    });
     return result.data;
   }
 
