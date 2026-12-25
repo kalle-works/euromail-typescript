@@ -756,8 +756,14 @@ export interface DomainAnalytics {
   sent: number;
   delivered: number;
   bounced: number;
-  open_rate: number;
-  click_rate: number;
+  /** Delivered emails to this domain that carried an open pixel. `null` when not known for every day in the period. */
+  opens_tracked: number | null;
+  /** Delivered emails to this domain whose links were tracked. `null` when not known for every day in the period. */
+  clicks_tracked: number | null;
+  /** `null` when `opens_tracked` is zero or unknown. */
+  open_rate: number | null;
+  /** `null` when `clicks_tracked` is zero or unknown. */
+  click_rate: number | null;
 }
 
 export interface DomainAnalyticsResponse {
