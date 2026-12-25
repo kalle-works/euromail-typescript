@@ -5,15 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-25
 
 ### Changed
 
-- `DomainAnalytics.open_rate` and `click_rate` can now be `null`. The API returns `null` when no delivered mail to that domain had open or click tracking, because 0% would say nobody opened it. This changes the field's type, so code that reads these fields needs updating.
+- Breaking: `DomainAnalytics.open_rate` and `click_rate` can now be `null`. The API returns `null` when no delivered mail to that domain had open or click tracking, because 0% would say nobody opened it. This changes the field's type, so code that reads these fields needs updating.
+- Breaking: `AnalyticsSummary` now has the names the API returns, such as `total_sent`, `total_delivered`, `delivery_rate_pct` and `open_rate_pct`. The older names (`sent`, `delivered`, `open_rate` and the rest) are optional, so code that reads them needs updating.
+- `EmailEventType` gains `failed`, `rejected`, `opened_proxy` and the `cc_` and `bcc_` delivery events. An exhaustive `switch` over it needs the new cases.
 
 ### Added
 
 - `DomainAnalytics.opens_tracked` and `clicks_tracked` show how many delivered emails each rate is out of. They are `null` when not known for every day in the period.
+- `setAccountTracking(settings)` and `AccountTracking`: set the account's default open and click tracking. `Account` gains `open_tracking` and `click_tracking`.
+- `updateSendingSubdomain(domainId, sendingSubdomain)` and `Domain.sending_subdomain`: change and read a domain's sending subdomain.
+- `updateMailbox(id, skipSpamWebhooks)` and `AgentMailbox.skip_spam_webhooks`: choose whether a mailbox skips webhooks for spam.
+- `InboundEmail` and `MailboxMessage` gain `sender_hostname`, `sender_hostname_status`, `sender_helo`, `sender_service`, `sender_country` and `sender_country_name`: what is known about the server that sent the message.
 
 ## [0.9.0] - 2026-12-12
 
