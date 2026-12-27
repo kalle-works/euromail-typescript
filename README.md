@@ -163,7 +163,7 @@ You can pass the key as an option instead. The SDK puts it in the request body, 
 await euromail.sendEmail(params, { idempotencyKey: "payment-receipt-12345" });
 ```
 
-For `sendBatch`, the option gives each email a key derived from it and the email's position, unless the email already has its own `idempotency_key`. Retry a batch with the same emails in the same order. Broadcasts have no idempotency on the API side and are never retried.
+For `sendBatch`, the option gives each email a key derived from it and the email's position, unless the email already has its own `idempotency_key`. Retry a batch with the same emails in the same order. The SDK never retries a broadcast. If one times out, check your operations before you send it again.
 
 ### Scheduling, tracking, and marketing sends
 
@@ -176,7 +176,7 @@ await euromail.sendEmail({
   send_at: "2026-08-01T09:00:00Z", // schedule delivery
   tracking: true, // per-email open/click override
   transactional: false, // adds List-Unsubscribe for marketing/newsletter mail
-  stream: "marketing", // isolate reputation from transactional sends
+  stream: "marketing", // the stream for campaigns
 });
 ```
 
@@ -188,7 +188,7 @@ const email = await euromail.getEmail("email-uuid");
 const emails = await euromail.listEmails({
   page: 1,
   per_page: 50,
-  status: "delivered",
+  status: "sent",
 });
 ```
 
@@ -244,13 +244,13 @@ await euromail.deleteTemplate(template.id);
 // Subscribe to delivery events
 const webhook = await euromail.createWebhook({
   url: "https://yourdomain.com/webhooks/euromail",
-  events: ["delivered", "bounced", "complained", "email.inbound"],
+  events: ["sent", "bounced", "complained", "email.inbound"],
 });
 
 // Update webhook
 await euromail.updateWebhook(webhook.id, {
   url: "https://yourdomain.com/webhooks/v2",
-  events: ["delivered", "bounced"],
+  events: ["sent", "bounced"],
   is_active: true,
 });
 
@@ -262,7 +262,7 @@ const webhooks = await euromail.listWebhooks();
 await euromail.deleteWebhook(webhook.id);
 ```
 
-Supported events: `sent`, `delivered`, `bounced`, `opened`, `clicked`, `complained`, `email.inbound`
+Supported events: `sent`, `deferred`, `bounced`, `failed`, `opened`, `clicked`, `complained`, `email.inbound`, `mailbox.message.received`, `account.auto_paused`, `insights.generated`. `sent` means the recipient's mail server accepted the message.
 
 ## Suppressions
 
@@ -585,7 +585,7 @@ See the [Agent Mailboxes guide](https://euromail.dev/docs/guides/agent-mailboxes
 
 MIT
 
-## Tracking and mailbox settings (unreleased)
+## Tracking and mailbox settings
 
 Changing the sending subdomain with `updateSendingSubdomain` resets DNS verification. Publish the returned records and verify the domain again. Use `updateMailbox` to skip spam webhooks while retaining messages. Set both open and click tracking defaults with `setAccountTracking` using an account admin key.
 
