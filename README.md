@@ -526,12 +526,12 @@ const mailbox = await euromail.createMailbox({ display_name: "Support Agent" });
 // Long-poll loop for incoming messages
 while (true) {
   const leased = await euromail.waitForNextMessage(mailbox.id, { timeout: 30 });
-  if (!leased) continue; // 408 timeout — no message arrived, poll again
+  if (!leased) continue; // 408 timeout: no message arrived, poll again
 
   const { data: msg, lease_token } = leased;
   try {
     await handle(msg);
-    // Ack when done — message will not be redelivered
+    // Ack when done. The message will not be redelivered
     await euromail.ackMessage(mailbox.id, msg.id, lease_token);
   } catch (err) {
     // Nack to return the message to the queue for retry
