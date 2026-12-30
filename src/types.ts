@@ -610,6 +610,13 @@ export interface CheckoutParams {
   plan: string;
   success_url: string;
   cancel_url: string;
+  /** Defaults to "monthly". */
+  billing_period?: "monthly" | "annual";
+  /** Two-letter code of the country where the buyer lives or the business is based. Required for the first purchase. */
+  country?: string;
+  /** Required, with `tax_number`, when `country` is outside the EU, Norway, Iceland and Liechtenstein, where only businesses can buy. */
+  company_name?: string;
+  tax_number?: string;
 }
 
 export interface CheckoutResponse {

@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-30
+
+### Added
+
+- Checkout takes the buyer's country, which the API now asks for with an account's first purchase: `country`, `company_name`, `tax_number` and `billing_period` on `CheckoutParams`. Outside the EU, Norway, Iceland and Liechtenstein, paid plans are sold only to businesses, so the business name and tax number are required there. The billing period can be set too.
+
 ## [0.10.0] - 2026-12-25
 
 ### Changed
